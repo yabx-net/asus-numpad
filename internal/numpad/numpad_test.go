@@ -105,9 +105,9 @@ func TestGridKeyDownUpAndPercentShift(t *testing.T) {
 	p.SetMode(On)
 	t0 := time.Unix(0, 0)
 
+	p.Finger(true, t0)
 	p.MoveX(200)
-	p.MoveY(400)
-	got := p.Finger(true, t0)
+	got := p.MoveY(400)
 	if len(got) != 1 || got[0].Kind != KeyDown || got[0].Code != layout.KeyKp4 || got[0].Shift {
 		t.Fatalf("KP4 down: %+v", got)
 	}
@@ -117,11 +117,40 @@ func TestGridKeyDownUpAndPercentShift(t *testing.T) {
 	}
 
 	t1 := t0.Add(time.Second)
+	p.Finger(true, t1)
 	p.MoveX(900)
-	p.MoveY(600)
-	got = p.Finger(true, t1)
+	got = p.MoveY(600)
 	if len(got) != 1 || got[0].Kind != KeyDown || got[0].Code != layout.Key5 || !got[0].Shift {
 		t.Fatalf("percent down: %+v", got)
+	}
+}
+
+func TestCalcDespiteStalePreviousPosition(t *testing.T) {
+	p := newPad()
+	t0 := time.Unix(0, 0)
+	p.MoveX(500)
+	p.MoveY(500)
+	p.Finger(true, t0)
+	p.MoveX(50)
+	p.MoveY(40)
+	got := p.Finger(false, t0.Add(80*time.Millisecond))
+	if len(got) != 1 || got[0].Kind != Calc {
+		t.Fatalf("want Calc after rebasing stale start, got %v", kinds(got))
+	}
+}
+
+func TestBrightnessDespiteStalePreviousPosition(t *testing.T) {
+	p := newPad()
+	p.SetMode(On)
+	t0 := time.Unix(0, 0)
+	p.MoveX(500)
+	p.MoveY(500)
+	p.Finger(true, t0)
+	p.MoveX(50)
+	p.MoveY(40)
+	got := p.Finger(false, t0.Add(80*time.Millisecond))
+	if len(got) != 1 || got[0].Kind != Brightness {
+		t.Fatalf("want Brightness after rebasing stale start, got %v", kinds(got))
 	}
 }
 

@@ -41,8 +41,8 @@ func DefaultConfig(l layout.Layout) Config {
 	return Config{
 		Layout:      l,
 		Hold:        500 * time.Millisecond,
-		MinTap:      40 * time.Millisecond,
-		MaxMoveFrac: 0.04,
+		MinTap:      10 * time.Millisecond,
+		MaxMoveFrac: 0.06,
 	}
 }
 
@@ -60,6 +60,9 @@ type Pad struct {
 	x, y           int32
 	startX, startY int32
 	haveX, haveY   bool
+	sampleX        bool
+	sampleY        bool
+	startLocked    bool
 	active         bool
 	start          time.Time
 	moved          bool
@@ -79,16 +82,28 @@ func (p *Pad) SetMode(m Mode) {
 	p.mode = m
 }
 
-func (p *Pad) MoveX(v int32) {
+func (p *Pad) MoveX(v int32) []Action {
 	p.x = v
 	p.haveX = true
-	p.noteMove()
+	if p.active {
+		p.sampleX = true
+	}
+	return p.afterMove()
 }
 
-func (p *Pad) MoveY(v int32) {
+func (p *Pad) MoveY(v int32) []Action {
 	p.y = v
 	p.haveY = true
+	if p.active {
+		p.sampleY = true
+	}
+	return p.afterMove()
+}
+
+func (p *Pad) afterMove() []Action {
+	a := p.lockStart()
 	p.noteMove()
+	return a
 }
 
 func (p *Pad) Finger(down bool, now time.Time) []Action {
@@ -105,9 +120,12 @@ func (p *Pad) Tick(now time.Time) []Action {
 	if now.Sub(p.start) < p.cfg.Hold {
 		return nil
 	}
-	nx, ny := p.norm(p.startX, p.startY)
 	cx, cy := p.norm(p.x, p.y)
-	if !p.cfg.Layout.Numlock.Contains(nx, ny) || !p.cfg.Layout.Numlock.Contains(cx, cy) {
+	sx, sy := cx, cy
+	if p.startLocked {
+		sx, sy = p.norm(p.startX, p.startY)
+	}
+	if !p.cfg.Layout.Numlock.Contains(sx, sy) || !p.cfg.Layout.Numlock.Contains(cx, cy) {
 		return nil
 	}
 	p.holdFired = true
@@ -120,27 +138,18 @@ func (p *Pad) Tick(now time.Time) []Action {
 func (p *Pad) fingerDown(now time.Time) []Action {
 	p.active = true
 	p.start = now
-	p.startX, p.startY = p.x, p.y
 	p.moved = false
 	p.holdFired = false
 	p.holdCancel = false
 	p.holding = false
 	p.held = layout.Key{}
-
-	if !p.havePos() || p.mode != On {
-		return nil
+	p.startLocked = false
+	p.sampleX = false
+	p.sampleY = false
+	if p.havePos() {
+		p.startX, p.startY = p.x, p.y
 	}
-	nx, ny := p.norm(p.x, p.y)
-	if p.cfg.Layout.Numlock.Contains(nx, ny) || p.cfg.Layout.Calc.Contains(nx, ny) {
-		return nil
-	}
-	key, ok := p.keyAt(nx, ny)
-	if !ok {
-		return nil
-	}
-	p.holding = true
-	p.held = key
-	return []Action{{Kind: KeyDown, Code: key.Code, Shift: key.Shift}}
+	return nil
 }
 
 func (p *Pad) fingerUp(now time.Time) []Action {
@@ -159,20 +168,29 @@ func (p *Pad) fingerUp(now time.Time) []Action {
 		p.held = layout.Key{}
 		return []Action{a}
 	}
-	if !p.havePos() || p.moved || p.holdCancel {
+	if !p.havePos() || p.moved {
 		return nil
 	}
 	dt := now.Sub(p.start)
 	if dt < p.cfg.MinTap || dt >= p.cfg.Hold {
 		return nil
 	}
-	sx, sy := p.norm(p.startX, p.startY)
 	ex, ey := p.norm(p.x, p.y)
-	if p.cfg.Layout.Calc.Contains(sx, sy) && p.cfg.Layout.Calc.Contains(ex, ey) {
+	// Decide by where the tap ended. Requiring the (possibly stale) start
+	// inside the tiny icon made calc/brightness almost impossible to hit.
+	if p.cfg.Layout.Calc.Contains(ex, ey) {
 		if p.mode == Off {
 			return []Action{{Kind: Calc}}
 		}
 		return []Action{{Kind: Brightness}}
+	}
+	if p.mode == On {
+		if key, ok := p.keyAt(ex, ey); ok {
+			return []Action{
+				{Kind: KeyDown, Code: key.Code, Shift: key.Shift},
+				{Kind: KeyUp, Code: key.Code, Shift: key.Shift},
+			}
+		}
 	}
 	return nil
 }
@@ -183,10 +201,35 @@ func (p *Pad) resetTouch() {
 	p.holdFired = false
 	p.holdCancel = false
 	p.moved = false
+	p.startLocked = false
+	p.sampleX = false
+	p.sampleY = false
+}
+
+func (p *Pad) lockStart() []Action {
+	if !p.active || p.startLocked || !p.sampleX || !p.sampleY {
+		return nil
+	}
+	p.startX, p.startY = p.x, p.y
+	p.startLocked = true
+	if p.mode != On || p.holding || p.holdFired {
+		return nil
+	}
+	nx, ny := p.norm(p.x, p.y)
+	if p.cfg.Layout.Numlock.Contains(nx, ny) || p.cfg.Layout.Calc.Contains(nx, ny) {
+		return nil
+	}
+	key, ok := p.keyAt(nx, ny)
+	if !ok {
+		return nil
+	}
+	p.holding = true
+	p.held = key
+	return []Action{{Kind: KeyDown, Code: key.Code, Shift: key.Shift}}
 }
 
 func (p *Pad) noteMove() {
-	if !p.active || p.moved || !p.havePos() {
+	if !p.active || p.moved || !p.startLocked || !p.havePos() {
 		return
 	}
 	dx := p.fracX(p.x) - p.fracX(p.startX)

@@ -96,7 +96,7 @@ func run(ctx context.Context, l layout.Layout, hold time.Duration, devicesPath s
 		led:    led,
 		kbd:    kbd,
 		levels: i2cled.DefaultLevels,
-		bri:    2, // full
+		bri:    len(i2cled.DefaultLevels) - 1, // high
 	}
 	defer d.shutdown()
 
@@ -156,10 +156,10 @@ func (d *driver) handle(ev evdev.Event) error {
 	switch ev.Type {
 	case evdev.EV_ABS:
 		switch ev.Code {
-		case evdev.ABS_MT_POSITION_X:
-			d.pad.MoveX(ev.Value)
-		case evdev.ABS_MT_POSITION_Y:
-			d.pad.MoveY(ev.Value)
+		case evdev.ABS_MT_POSITION_X, evdev.ABS_X:
+			return d.apply(d.pad.MoveX(ev.Value))
+		case evdev.ABS_MT_POSITION_Y, evdev.ABS_Y:
+			return d.apply(d.pad.MoveY(ev.Value))
 		}
 		return nil
 	case evdev.EV_KEY:
@@ -191,15 +191,19 @@ func (d *driver) apply(actions []numpad.Action) error {
 func (d *driver) applyOne(a numpad.Action) error {
 	switch a.Kind {
 	case numpad.EnterOn:
-		if err := d.led.Set(d.levels[d.bri]); err != nil {
+		if err := d.led.On(); err != nil {
 			return fmt.Errorf("led on: %w", err)
+		}
+		if err := d.led.Set(d.levels[d.bri]); err != nil {
+			_ = d.led.Off()
+			return fmt.Errorf("led brightness: %w", err)
 		}
 		if err := d.tp.Grab(); err != nil {
 			_ = d.led.Off()
 			return fmt.Errorf("grab: %w", err)
 		}
 		d.pad.SetMode(numpad.On)
-		slog.Info("numpad on", "brightness", d.levels[d.bri])
+		slog.Info("numpad on", "brightness", fmt.Sprintf("0x%02x", d.levels[d.bri]))
 	case numpad.EnterOff:
 		if err := d.led.Off(); err != nil {
 			return fmt.Errorf("led off: %w", err)
@@ -213,7 +217,7 @@ func (d *driver) applyOne(a numpad.Action) error {
 			return fmt.Errorf("brightness: %w", err)
 		}
 		d.bri = next
-		slog.Info("brightness", "level", d.levels[d.bri])
+		slog.Info("brightness", "level", fmt.Sprintf("0x%02x", d.levels[d.bri]))
 	case numpad.Calc:
 		if err := d.kbd.Tap(layout.KeyCalc); err != nil {
 			return fmt.Errorf("calc: %w", err)

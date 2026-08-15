@@ -11,10 +11,13 @@ const (
 	addr          = 0x15
 	i2cSlave      = 0x0703
 	i2cSlaveForce = 0x0706
+	onValue       = 0x01
+	offValue      = 0x00
 )
 
-// Levels used by the original HID packet: low, half, full.
-var DefaultLevels = []byte{0x1f, 0x18, 0x01}
+// Brightness steps for ASUE140D / 04F3:31B9 (up5401ea). 0x01 only turns
+// the pad on; 0x1f/0x18 from the old Python script are ignored by this firmware.
+var DefaultLevels = []byte{0x41, 0x44, 0x48}
 
 type LED struct {
 	f *os.File
@@ -56,7 +59,9 @@ func (l *LED) Set(level byte) error {
 	return nil
 }
 
-func (l *LED) Off() error { return l.Set(0x00) }
+func (l *LED) Off() error { return l.Set(offValue) }
+
+func (l *LED) On() error { return l.Set(onValue) }
 
 func ioctlInt(fd uintptr, req, arg int) error {
 	_, _, errno := unix.Syscall(unix.SYS_IOCTL, fd, uintptr(req), uintptr(arg))

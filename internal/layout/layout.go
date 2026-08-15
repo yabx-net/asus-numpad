@@ -92,7 +92,9 @@ func M433IA() Layout {
 		TopOffset: 0.3,
 		// Matches the printed icons, not the old script's 10% strip.
 		Numlock: Zone{X0: 0.95, Y0: 0, X1: 1.01, Y1: 0.09},
-		Calc:    Zone{X0: 0, Y0: 0, X1: 0.06, Y1: 0.07},
+		// Left icon is easy to miss at the original 6%×7%; keep it in the
+		// header strip so it does not eat the 7 key (row 0 starts ~7.5%).
+		Calc: Zone{X0: 0, Y0: 0, X1: 0.14, Y1: 0.10},
 		Keys: [][]Key{
 			{{Code: KeyKp7}, {Code: KeyKp8}, {Code: KeyKp9}, {Code: KeyKpSlash}, {Code: KeyBackspace}},
 			{{Code: KeyKp4}, {Code: KeyKp5}, {Code: KeyKp6}, {Code: KeyKpAsterisk}, {Code: KeyBackspace}},
